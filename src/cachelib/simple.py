@@ -47,13 +47,23 @@ class SimpleCache(BaseCache):
         return len(self._cache) > self._threshold
 
     def _remove_expired(self, now: float) -> None:
-        toremove = [k for k, (expires, _) in self._cache.items() if expires < now]
+        toremove = [
+            k
+            for k, (expires, _) in self._cache.items()
+            if expires != 0 and expires < now
+        ]
         for k in toremove:
             self._cache.pop(k, None)
 
     def _remove_older(self) -> None:
+        # An expiry of 0 means the entry never expires, so it should be
+        # pruned after every entry with a finite expiry.
         k_ordered = (
-            k for k, v in sorted(self._cache.items(), key=lambda item: item[1][0])
+            k
+            for k, v in sorted(
+                self._cache.items(),
+                key=lambda item: item[1][0] or float("inf"),
+            )
         )
         for k in k_ordered:
             self._cache.pop(k, None)
