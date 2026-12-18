@@ -158,8 +158,13 @@ class FileSystemCache(BaseCache):
                     fname,
                     exc_info=True,
                 )
+        # An expiry of 0 means the entry never expires, so it should be
+        # pruned after every entry with a finite expiry.
         fname_sorted = (
-            fname for _, fname in sorted(exp_fname_tuples, key=lambda item: item[0])
+            fname
+            for _, fname in sorted(
+                exp_fname_tuples, key=lambda item: item[0] or float("inf")
+            )
         )
         for fname in fname_sorted:
             try:

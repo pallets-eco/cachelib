@@ -122,6 +122,14 @@ class TestFileSystemCache(CommonTests, ClearTests, HasTests, SerializerTests):
             assert cache.has(f"{k}-t10")
             assert not cache.has(f"{k}-t1")
 
+    def test_prune_keeps_never_expiring_entries(self):
+        cache = self.cache_factory(threshold=2)
+        assert cache.set("forever", 1, timeout=0)
+        assert cache.set("a", 2, timeout=100)
+        assert cache.set("b", 3, timeout=100)
+        assert cache.set("c", 4, timeout=100)
+        assert cache.get("forever") == 1
+
     def test_run_safely_succeeds_on_first_try(self):
         """_run_safely returns the function's result when no error is raised."""
         cache = self.cache_factory()
