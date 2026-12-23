@@ -1,3 +1,10 @@
+Unreleased
+----------
+
+- ``SimpleCache`` and ``FileSystemCache`` no longer prune entries with
+  ``timeout=0`` before entries with a finite timeout. :issue:`543`
+
+
 Version 0.17.2
 --------------
 

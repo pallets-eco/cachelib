@@ -58,6 +58,14 @@ class TestSimpleCache(CommonTests, HasTests, ClearTests, SerializerTests):
             assert f"{k}-t5" in cache._cache.keys()
             assert f"{k}-t1" not in cache._cache.keys()
 
+    def test_prune_keeps_never_expiring_entries(self):
+        cache = self.cache_factory(threshold=2)
+        assert cache.set("forever", 1, timeout=0)
+        assert cache.set("a", 2, timeout=100)
+        assert cache.set("b", 3, timeout=100)
+        assert cache.set("c", 4, timeout=100)
+        assert cache.get("forever") == 1
+
     def test_threshold_zero_defaults_to_500(self):
         """SimpleCache(threshold=0) should silently use 500, not 0."""
         cache = self.cache_factory(threshold=0)
