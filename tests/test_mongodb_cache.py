@@ -18,10 +18,7 @@ def cache_factory(request, key_prefix):
     def _factory(self, *args, **kwargs):
         kwargs["client"] = client
         kwargs["db"] = "test-db"
-        kwargs["collection"] = (
-            "test-collection-ttl" if self.use_ttl else "test-collection"
-        )
-        kwargs["use_ttl"] = self.use_ttl
+        kwargs["collection"] = "test-collection"
         kwargs.setdefault("key_prefix", key_prefix)
 
         rc = request.param(*args, **kwargs)
@@ -43,12 +40,6 @@ def cache_factory(request, key_prefix):
 
 @pytest.mark.network
 class TestMongoDbCache(CommonTests, ClearTests, HasTests, SerializerTests):
-    use_ttl = False
-
-
-class TestMongoDbCacheTTL(TestMongoDbCache):
-    use_ttl = True
-
     def test_concurrent_add(self):
         cache = self.cache_factory()
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -93,15 +84,23 @@ class TestMongoDbCacheTTL(TestMongoDbCache):
         now += timedelta(minutes=30)
         assert cache.get_many("session", "single", "bulk") == [None, 2, 2]
 
-    def test_existing_indexes(self):
+    def test_existing_indexes(self, monkeypatch):
         cache = self.cache_factory()
         collection = cache.client
         assert collection.index_information()["expiration_1"]["expireAfterSeconds"] == 0
         collection.drop_index("expiration_1")
         try:
             collection.create_index("expiration", name="deadline")
-            with pytest.raises(ValueError, match="expireAfterSeconds"):
-                self.cache_factory()
+            legacy = self.cache_factory()
+            assert (
+                "expireAfterSeconds" not in collection.index_information()["deadline"]
+            )
+            assert legacy.set("old", "value", timeout=3600)
+            assert legacy.get("old") == "value"
+            later = legacy._utcnow() + timedelta(hours=2)
+            monkeypatch.setattr(legacy, "_utcnow", lambda: later)
+            assert legacy.get("old") is None
+            assert collection.count_documents({}) == 0
             collection.drop_index("deadline")
             collection.create_index("expiration", name="deadline", expireAfterSeconds=0)
             self.cache_factory()

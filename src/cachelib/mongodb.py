@@ -32,9 +32,6 @@ class MongoDbCache(BaseCache):
         and surface on first use.
 
         .. versionadded:: 0.16.1
-    :param use_ttl: Use MongoDB's TTL monitor for cleanup and filter expired
-        entries on reads. Requires a dedicated cache collection. See
-        :ref:`mongodb-ttl` for index and migration requirements.
     """
 
     serializer = MongoDbSerializer()
@@ -48,7 +45,6 @@ class MongoDbCache(BaseCache):
         key_prefix: str | None = None,
         ignore_delete_many_errors: bool = True,
         check_connection: bool = False,
-        use_ttl: bool = False,
         **kwargs: _t.Any,
     ):
         self.check_connection = check_connection
@@ -71,55 +67,59 @@ class MongoDbCache(BaseCache):
                 ) from err
         self.client = client[db][collection]
         index_info = self.client.index_information()
-        self.use_ttl = use_ttl
-        if use_ttl:
-            self._ensure_ttl_indexes(index_info)
-        elif not any(k == "id" for v in index_info.values() for k, _ in v["key"]):
+        if not any(
+            len(i["key"]) == 1
+            and i["key"][0][0] == "id"
+            and i.get("unique")
+            and "partialFilterExpression" not in i
+            for i in index_info.values()
+        ):
             self.client.create_index("id", unique=True)
+        self._ttl_enabled = self._ensure_ttl_index(index_info)
         self.key_prefix = key_prefix or ""
         self.collection = collection
 
-    def _ensure_ttl_indexes(self, indexes: dict[str, _t.Any]) -> None:
-        # Reuse custom index names. Never change an existing index on startup.
-        required: dict[str, dict[str, _t.Any]] = {
-            "id": {"unique": True},
-            "expiration": {"expireAfterSeconds": 0},
-        }
-        for field, options in required.items():
-            existing = [
-                index
-                for index in indexes.values()
-                if len(index["key"]) == 1 and index["key"][0][0] == field
-            ]
-            if not existing:
-                self.client.create_index(field, **options)
-            elif not any(
-                "partialFilterExpression" not in index
-                and options.items() <= index.items()
+    def _ensure_ttl_index(self, indexes: dict[str, _t.Any]) -> bool:
+        from pymongo.errors import OperationFailure
+
+        # Never change an existing index or require collMod privileges.
+        existing = [
+            index
+            for index in indexes.values()
+            if len(index["key"]) == 1 and index["key"][0][0] == "expiration"
+        ]
+        if existing:
+            return any(
+                index.get("expireAfterSeconds") == 0
+                and "partialFilterExpression" not in index
                 for index in existing
-            ):
-                raise ValueError(
-                    f"use_ttl requires a non-partial index on {field} with {options}."
-                )
+            )
+        try:
+            self.client.create_index("expiration", expireAfterSeconds=0)
+        except OperationFailure as e:
+            if e.code != 13:  # Unauthorized
+                raise
+            return False
+        return True
 
     def _utcnow(self) -> dt.datetime:
         """Return a tz-aware UTC datetime representing the current time"""
         return dt.datetime.now(dt.UTC)
 
     def _expire_records(self) -> _t.Any:
-        if self.use_ttl:
+        if self._ttl_enabled:
             return None
         res = self.client.delete_many({"expiration": {"$lte": self._utcnow()}})
         return res
 
     def _read_filter(self, key: _t.Any) -> dict[str, _t.Any]:
-        query = {"id": key}
-        if self.use_ttl:
-            query["$or"] = [
+        return {
+            "id": key,
+            "$or": [
                 {"expiration": {"$gt": self._utcnow()}},
                 {"expiration": {"$exists": False}},
-            ]
-        return query
+            ],
+        }
 
     def get(self, key: str) -> _t.Any:
         """
@@ -154,7 +154,7 @@ class MongoDbCache(BaseCache):
         update: dict[str, _t.Any] = {"$set": fields}
         if timeout > 0:
             fields["expiration"] = now + dt.timedelta(seconds=timeout)
-        elif self.use_ttl:
+        else:
             # A permanent value must not inherit the previous deadline.
             update["$unset"] = {"expiration": ""}
         return update
@@ -182,12 +182,9 @@ class MongoDbCache(BaseCache):
         normalized_timeout = self._normalize_timeout(timeout)
         now = self._utcnow()
 
-        if not overwrite and not self.use_ttl and self.has(key):
-            return False
-
         query: dict[str, _t.Any] = {"id": self.key_prefix + key}
         update = self._update(value, now, normalized_timeout)
-        if not overwrite and self.use_ttl:
+        if not overwrite:
             from pymongo.errors import DuplicateKeyError
 
             # Reclaim an expired key atomically. A live key makes the upsert
@@ -227,16 +224,8 @@ class MongoDbCache(BaseCache):
                 )
             )
 
-        result = self.client.bulk_write(operations)
-        keys = list(mapping.keys())
-        if not self.use_ttl and result.bulk_api_result["nUpserted"] != len(keys):
-            query = self.client.find(
-                {"id": {"$in": [self.key_prefix + key for key in keys]}}
-            )
-            keys = []
-            for item in query:
-                keys.append(item["id"])
-        return keys
+        self.client.bulk_write(operations)
+        return list(mapping)
 
     def get_many(self, *keys: str) -> list[_t.Any]:
         results = self.get_dict(*keys)
@@ -283,9 +272,6 @@ class MongoDbCache(BaseCache):
         return res
 
     def clear(self) -> bool:
-        if self.use_ttl:
-            # Dropping the collection would also drop the TTL and unique indexes.
-            self.client.delete_many({})
-        else:
-            self.client.drop()
+        # Keep the unique and TTL indexes in place.
+        self.client.delete_many({})
         return True
