@@ -9,7 +9,7 @@ MongoDb Backend
 .. _mongodb-ttl:
 
 MongoDB TTL cleanup
-------------------
+-------------------
 
 By default, the backend removes expired documents synchronously during
 cache operations. To let MongoDB clean them up in the background, use a
