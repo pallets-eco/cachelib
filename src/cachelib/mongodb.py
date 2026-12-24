@@ -75,42 +75,13 @@ class MongoDbCache(BaseCache):
             for i in index_info.values()
         ):
             self.client.create_index("id", unique=True)
-        self._ttl_enabled = self._ensure_ttl_index(index_info)
+        self.client.create_index("expiration", expireAfterSeconds=0)
         self.key_prefix = key_prefix or ""
         self.collection = collection
-
-    def _ensure_ttl_index(self, indexes: dict[str, _t.Any]) -> bool:
-        from pymongo.errors import OperationFailure
-
-        # Never change an existing index or require collMod privileges.
-        existing = [
-            index
-            for index in indexes.values()
-            if len(index["key"]) == 1 and index["key"][0][0] == "expiration"
-        ]
-        if existing:
-            return any(
-                index.get("expireAfterSeconds") == 0
-                and "partialFilterExpression" not in index
-                for index in existing
-            )
-        try:
-            self.client.create_index("expiration", expireAfterSeconds=0)
-        except OperationFailure as e:
-            if e.code != 13:  # Unauthorized
-                raise
-            return False
-        return True
 
     def _utcnow(self) -> dt.datetime:
         """Return a tz-aware UTC datetime representing the current time"""
         return dt.datetime.now(dt.UTC)
-
-    def _expire_records(self) -> _t.Any:
-        if self._ttl_enabled:
-            return None
-        res = self.client.delete_many({"expiration": {"$lte": self._utcnow()}})
-        return res
 
     def _read_filter(self, key: _t.Any) -> dict[str, _t.Any]:
         return {
@@ -128,7 +99,6 @@ class MongoDbCache(BaseCache):
         :param key: The cache key of the item to fetch
         :return: cache value if not expired, else ``None``
         """
-        self._expire_records()
         record = self.client.find_one(self._read_filter(self.key_prefix + key))
         value = None
         if record:
@@ -203,13 +173,11 @@ class MongoDbCache(BaseCache):
     def set(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
     ) -> _t.Any:
-        self._expire_records()
         return self._set(key, value, timeout=timeout, overwrite=True)
 
     def set_many(
         self, mapping: dict[str, _t.Any], timeout: int | dt.timedelta | None = None
     ) -> list[_t.Any]:
-        self._expire_records()
         from pymongo import UpdateOne
 
         operations = []
@@ -235,7 +203,6 @@ class MongoDbCache(BaseCache):
         return values
 
     def get_dict(self, *keys: str) -> dict[str, _t.Any]:
-        self._expire_records()
         query = self.client.find(
             self._read_filter({"$in": [self.key_prefix + key for key in keys]})
         )
@@ -248,16 +215,13 @@ class MongoDbCache(BaseCache):
     def add(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
     ) -> _t.Any:
-        self._expire_records()
         return self._set(key, value, timeout=timeout, overwrite=False)
 
     def has(self, key: str) -> bool:
-        self._expire_records()
         record = self.get(key)
         return record is not None
 
     def delete_many(self, *keys: str) -> list[_t.Any]:
-        self._expire_records()
         res = list(keys)
         filter = {"id": {"$in": [self.key_prefix + key for key in keys]}}
         result = self.client.delete_many(filter)

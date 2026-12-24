@@ -84,29 +84,20 @@ class TestMongoDbCache(CommonTests, ClearTests, HasTests, SerializerTests):
         now += timedelta(minutes=30)
         assert cache.get_many("session", "single", "bulk") == [None, 2, 2]
 
-    def test_existing_indexes(self, monkeypatch):
+    def test_existing_indexes(self):
         cache = self.cache_factory()
-        collection = cache.client
-        assert collection.index_information()["expiration_1"]["expireAfterSeconds"] == 0
-        collection.drop_index("expiration_1")
-        try:
-            collection.create_index("expiration", name="deadline")
-            legacy = self.cache_factory()
-            assert (
-                "expireAfterSeconds" not in collection.index_information()["deadline"]
-            )
-            assert legacy.set("old", "value", timeout=3600)
-            assert legacy.get("old") == "value"
-            later = legacy._utcnow() + timedelta(hours=2)
-            monkeypatch.setattr(legacy, "_utcnow", lambda: later)
-            assert legacy.get("old") is None
-            assert collection.count_documents({}) == 0
-            collection.drop_index("deadline")
-            collection.create_index("expiration", name="deadline", expireAfterSeconds=0)
-            self.cache_factory()
-            assert "deadline" in collection.index_information()
-        finally:
-            collection.drop()
+        cache.set("session", "value")
+        reopened = MongoDbCache(
+            client=cache.client.database.client,
+            db=cache.client.database.name,
+            collection=cache.collection,
+            key_prefix=cache.key_prefix,
+        )
+        assert reopened.get("session") == "value"
+        reopened.clear()
+        assert cache.add("session", "new")
+        assert not cache.add("session", "other")
+        assert cache.get("session") == "new"
 
 
 class TestMongoDbCacheCheckConnection:
