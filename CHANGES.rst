@@ -1,3 +1,10 @@
+Unreleased
+----------
+
+- Add ``use_ttl`` to ``MongoDbCache`` to let MongoDB remove expired entries
+  in the background while enforcing expiration on access.
+
+
 Version 0.17.2
 --------------
 
