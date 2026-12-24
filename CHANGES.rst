@@ -1,3 +1,9 @@
+Unreleased
+----------
+
+- Use native MongoDB TTL expiration for better cache performance.
+
+
 Version 0.17.2
 --------------
 

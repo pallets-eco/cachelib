@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
 import pymongo
 import pytest
 from clear import ClearTests
@@ -37,7 +40,97 @@ def cache_factory(request, key_prefix):
 
 @pytest.mark.network
 class TestMongoDbCache(CommonTests, ClearTests, HasTests, SerializerTests):
-    pass
+    def test_concurrent_add(self):
+        cache = self.cache_factory()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda v: cache.add("lock", v), range(8)))
+        assert results.count(True) == 1
+        assert cache.get("lock") == results.index(True)
+
+    def test_expired_before_cleanup(self, monkeypatch):
+        cache = self.cache_factory()
+        # Advance the application clock only, so MongoDB retains expired rows.
+        now = cache._utcnow()
+        monkeypatch.setattr(cache, "_utcnow", lambda: now)
+        cache.set("session", "old", timeout=3600)
+        cache.set("lock", "old", timeout=3600)
+        cache.set("permanent", "keep", timeout=0)
+        now += timedelta(hours=1)
+
+        assert cache.get("session") is None
+        assert not cache.has("session")
+        assert cache.get_many("session", "permanent") == [None, "keep"]
+        assert cache.get_dict("session", "missing") == {
+            "session": None,
+            "missing": None,
+        }
+        assert cache.add("lock", "new", timeout=3600)
+        assert not cache.add("lock", "other")
+        assert not cache.add("permanent", "other")
+        assert cache.get("lock") == "new"
+        assert cache.client.count_documents({}) == 3
+
+    def test_refresh_and_remove_deadline(self, monkeypatch):
+        cache = self.cache_factory()
+        now = cache._utcnow()
+        monkeypatch.setattr(cache, "_utcnow", lambda: now)
+        cache.set_many({"session": 1, "single": 1, "bulk": 1}, timeout=3600)
+        now += timedelta(minutes=30)
+        cache.set("session", 2, timeout=3600)
+        cache.set("single", 2, timeout=0)
+        assert cache.set_many({"bulk": 2}, timeout=0) == ["bulk"]
+        now += timedelta(minutes=30)
+        assert cache.get_many("session", "single", "bulk") == [2, 2, 2]
+        now += timedelta(minutes=30)
+        assert cache.get_many("session", "single", "bulk") == [None, 2, 2]
+
+    @pytest.fixture
+    def existing_cache(self):
+        cache = self.cache_factory()
+        try:
+            yield cache
+        finally:
+            cache.client.drop()
+
+    @pytest.mark.parametrize("deadline", [None, 60, 0])
+    def test_existing_indexes(self, existing_cache, deadline):
+        collection = existing_cache.client
+        collection.drop_indexes()
+        collection.create_index([("expiration", 1), ("id", 1)])
+        if deadline == 0:
+            collection.create_index("id", name="cache_key", unique=True)
+            collection.create_index("expiration", name="deadline", expireAfterSeconds=0)
+        else:
+            collection.create_index("id")
+            options = {} if deadline is None else {"expireAfterSeconds": deadline}
+            collection.create_index("expiration", **options)
+
+        existing_cache.set("session", "value")
+        reopened = MongoDbCache(
+            collection.database.client,
+            collection.database.name,
+            collection.name,
+            key_prefix=existing_cache.key_prefix,
+        )
+        assert reopened.get("session") == "value"
+        assert not reopened.add("session", "duplicate")
+        reopened.clear()
+        assert existing_cache.add("session", "new")
+        assert not existing_cache.add("session", "other")
+        indexes = collection.index_information()
+        name = "deadline" if deadline == 0 else "expiration_1"
+        assert indexes[name]["expireAfterSeconds"] == 0
+        assert "expiration_1_id_1" in indexes
+
+    def test_unrelated_name_conflict(self, existing_cache):
+        collection = existing_cache.client
+        collection.drop_index("expiration_1")
+        collection.create_index("other", name="expiration_1")
+        with pytest.raises(pymongo.errors.OperationFailure):
+            MongoDbCache(
+                collection.database.client, collection.database.name, collection.name
+            )
+        assert collection.index_information()["expiration_1"]["key"] == [("other", 1)]
 
 
 class TestMongoDbCacheCheckConnection:
