@@ -27,7 +27,7 @@ dynamodb = [
     "boto3>=1.43.4",
 ]
 memcached = [
-    "pylibmc>=1.6.3",
+    "pylibmc>=1.8.0",
 ]
 mongodb = [
     "pymongo>=4.11",
@@ -75,7 +75,7 @@ pre-commit = [
 ]
 tests = [
     "boto3>=1.43.4",
-    "pylibmc>=1.6.3",
+    "pylibmc>=1.8.0",
     "python-memcached>=1.62",
     "pymongo>=4.11",
     "pytest",
@@ -108,16 +108,12 @@ exclude = [
 
 [tool.uv]
 default-groups = ["dev", "pre-commit", "tests", "typing"]
-# pylibmc's wheels bundle libmemcached 1.0.16, whose SASL authentication fails
-# at random, so build it against the system libmemcached instead
-no-binary-package = ["pylibmc"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers"
 testpaths = ["tests"]
 filterwarnings = [
     "error",
-    "default::pytest.PytestUnraisableExceptionWarning", # pylibmc C ext on py3.13+
 ]
 markers = [
     "network: mark a test which requires net access (deselect with '-m \"not network\"')",
