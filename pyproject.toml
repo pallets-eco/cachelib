@@ -84,6 +84,7 @@ tests = [
     "valkey>=6.1.0",
     "uwsgi>=2.0.28",
     "google-cloud-storage>=3.0.0",
+    "time-machine",
 ]
 typing = [
     "mypy",

@@ -3,6 +3,7 @@ from clear import ClearTests
 from common import CommonTests
 from delete_many_with_prefix import DeleteManyWithPrefixTests
 from has import HasTests
+from python_clock import PythonClockTests
 from serializer import SerializerTests
 
 from cachelib import DynamoDbCache
@@ -34,7 +35,12 @@ def cache_factory(request, key_prefix):
 
 @pytest.mark.network
 class TestDynamoDbCache(
-    CommonTests, ClearTests, HasTests, DeleteManyWithPrefixTests, SerializerTests
+    PythonClockTests,
+    CommonTests,
+    ClearTests,
+    HasTests,
+    DeleteManyWithPrefixTests,
+    SerializerTests,
 ):
     pass
 

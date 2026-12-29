@@ -1,6 +1,5 @@
 import hashlib
 import os
-from time import sleep
 from unittest.mock import Mock
 from unittest.mock import patch
 
@@ -8,6 +7,7 @@ import pytest
 from clear import ClearTests
 from common import CommonTests
 from has import HasTests
+from python_clock import PythonClockTests
 from serializer import SerializerTests
 
 from cachelib import FileSystemCache
@@ -62,7 +62,13 @@ def cache_factory(request, tmpdir):
     request.cls.cache_factory = _factory
 
 
-class TestFileSystemCache(CommonTests, ClearTests, HasTests, SerializerTests):
+class TestFileSystemCache(
+    PythonClockTests,
+    CommonTests,
+    ClearTests,
+    HasTests,
+    SerializerTests,
+):
     # override parent sample since these must implement buffer interface
     sample_pairs = {
         "bacon": "eggs",
@@ -116,7 +122,7 @@ class TestFileSystemCache(CommonTests, ClearTests, HasTests, SerializerTests):
         for k, v in self.sample_pairs.items():
             assert cache.set(f"{k}-t1", v, timeout=1)
             assert cache.set(f"{k}-t10", v, timeout=10)
-        sleep(3)
+        self.advance_time(3)
         for k, v in self.sample_pairs.items():
             assert cache.set(k, v)
             assert cache.has(f"{k}-t10")
@@ -206,9 +212,7 @@ class TestFileSystemCache(CommonTests, ClearTests, HasTests, SerializerTests):
         assert cache._file_count == before
 
     def test_has_on_expired_key_returns_false(self, tmpdir):
-        from time import sleep
-
         cache = FileSystemCache(tmpdir)
         cache.set("expiring", "value", timeout=1)
-        sleep(2)
+        self.advance_time(2)
         assert cache.has("expiring") is False
