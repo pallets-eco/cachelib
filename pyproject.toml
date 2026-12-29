@@ -52,7 +52,7 @@ dev = [
     "tox-uv",
 ]
 docs = [
-    "sphinx",
+    "sphinx>=9",
     # Theme
     "pallets-sphinx-themes",
     # Extensions
