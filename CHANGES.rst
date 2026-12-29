@@ -1,3 +1,11 @@
+Version 0.17.3
+--------------
+
+Unreleased
+
+- Add native MongoDB TTL expiration to improve cache performance. :issue:`547`
+
+
 Version 0.17.2
 --------------
 
