@@ -65,6 +65,21 @@ class TestSimpleCache(
             assert f"{k}-t5" in cache._cache.keys()
             assert f"{k}-t1" not in cache._cache.keys()
 
+    def test_prune_keeps_never_expiring_entries(self):
+        cache = self.cache_factory(threshold=3)
+        cache.set("perm1", "a", timeout=0)
+        cache.set("perm2", "b", timeout=0)
+        cache.set("expiring", "c", timeout=1)
+        cache.set("temp", "d", timeout=300)
+        self.advance_time(2)
+        # Pruning removes the expired entry, bringing the cache back to the
+        # threshold. Entries with timeout=0 never expire, so they must not
+        # be removed as if they had expired.
+        cache.set("new", "e", timeout=300)
+        assert cache.get("perm1") == "a"
+        assert cache.get("perm2") == "b"
+        assert cache.get("expiring") is None
+
     def test_threshold_zero_defaults_to_500(self):
         """SimpleCache(threshold=0) should silently use 500, not 0."""
         cache = self.cache_factory(threshold=0)
