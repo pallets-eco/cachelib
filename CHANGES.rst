@@ -1,7 +1,9 @@
-Unreleased
-----------
+Version 0.17.3
+--------------
 
-- Use native MongoDB TTL expiration for better cache performance.
+Unreleased
+
+- Add native MongoDB TTL expiration to improve cache performance. :issue:`547`
 
 
 Version 0.17.2

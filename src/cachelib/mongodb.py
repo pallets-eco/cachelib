@@ -32,6 +32,9 @@ class MongoDbCache(BaseCache):
         and surface on first use.
 
         .. versionadded:: 0.16.1
+
+    .. versionchanged:: 0.17.3
+        Add native MongoDB TTL expiration to improve cache performance.
     """
 
     serializer = MongoDbSerializer()
