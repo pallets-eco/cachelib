@@ -1,5 +1,4 @@
 from datetime import timedelta
-from time import sleep
 
 import pytest
 from conftest import TestData
@@ -111,7 +110,7 @@ class CommonTests(TestData):
             # timedeltas are equivalent to the same amount of seconds
             cache.set(f"{k}-td0", v, timeout=timedelta())
             cache.set(f"{k}-td1", v, timeout=timedelta(seconds=1))
-        sleep(4)
+        self.advance_time(4)
         for k, v in self.sample_pairs.items():
             expected = self.expected_value(cache, v)
             assert cache.get(f"{k}-t0") == expected

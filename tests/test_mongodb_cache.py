@@ -6,6 +6,7 @@ import pytest
 from clear import ClearTests
 from common import CommonTests
 from has import HasTests
+from python_clock import PythonClockTests
 from serializer import SerializerTests
 
 from cachelib.mongodb import MongoDbCache
@@ -39,7 +40,13 @@ def cache_factory(request, key_prefix):
 
 
 @pytest.mark.network
-class TestMongoDbCache(CommonTests, ClearTests, HasTests, SerializerTests):
+class TestMongoDbCache(
+    PythonClockTests,
+    CommonTests,
+    ClearTests,
+    HasTests,
+    SerializerTests,
+):
     def test_concurrent_add(self):
         cache = self.cache_factory()
         with ThreadPoolExecutor(max_workers=4) as pool:

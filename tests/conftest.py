@@ -3,6 +3,7 @@ import subprocess
 import sys
 import warnings
 from pathlib import Path
+from time import sleep
 
 import pytest
 from xprocess import ProcessStarter
@@ -171,6 +172,12 @@ class TestData:
         exactly, such as JSON turning integer dict keys into strings.
         """
         return value
+
+    def advance_time(self, seconds):
+        """Let ``seconds`` pass. Backends that check the expiry using Python's
+        clock use ``PythonClockTests`` to do this without waiting.
+        """
+        sleep(seconds)
 
     sample_numbers = [0, 10, 1024000, 9, 5000000000000, 99, 738, 2000000]
     sample_pairs = {

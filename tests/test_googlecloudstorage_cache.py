@@ -1,10 +1,9 @@
-from time import sleep
-
 import pytest
 from clear import ClearTests
 from common import CommonTests
 from delete_many_with_prefix import DeleteManyWithPrefixTests
 from has import HasTests
+from python_clock import PythonClockTests
 from serializer import SerializerTests
 
 from cachelib import GoogleCloudStorageCache
@@ -47,7 +46,12 @@ def cache_factory(request, key_prefix):
 @pytest.mark.network
 @pytest.mark.usefixtures("gcs_server")
 class TestGoogleCloudStorageCache(
-    CommonTests, ClearTests, HasTests, DeleteManyWithPrefixTests, SerializerTests
+    PythonClockTests,
+    CommonTests,
+    ClearTests,
+    HasTests,
+    DeleteManyWithPrefixTests,
+    SerializerTests,
 ):
     def expected_value(self, cache, value):
         return cache.serializer.loads(cache.serializer.dumps(value))
@@ -76,7 +80,7 @@ class TestGoogleCloudStorageCache(
     def test_expired_objects_are_kept_by_default(self):
         cache = self.cache_factory()
         assert cache.set("key", "value", timeout=1)
-        sleep(2)
+        self.advance_time(2)
         assert cache.get("key") is None
         assert not cache.has("key")
         assert cache.bucket.get_blob(cache.key_prefix + "key") is not None
@@ -84,14 +88,14 @@ class TestGoogleCloudStorageCache(
     def test_delete_expired_objects_on_read(self):
         cache = self.cache_factory(delete_expired_objects_on_read=True)
         assert cache.set("key", "value", timeout=1)
-        sleep(2)
+        self.advance_time(2)
         assert cache.get("key") is None
         assert cache.bucket.get_blob(cache.key_prefix + "key") is None
 
     def test_add_replaces_expired_object(self):
         cache = self.cache_factory()
         assert cache.set("key", "old", timeout=1)
-        sleep(2)
+        self.advance_time(2)
         assert cache.add("key", "new")
         assert cache.get("key") == "new"
 
