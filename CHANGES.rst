@@ -4,6 +4,7 @@ Version 0.17.3
 Unreleased
 
 - Add native MongoDB TTL expiration to improve cache performance. :issue:`547`
+- Handle serialization errors instead of silently failing. :issue:`554`
 
 
 Version 0.17.2

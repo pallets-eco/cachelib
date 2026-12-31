@@ -74,7 +74,7 @@ class SimpleCache(BaseCache):
             normalized_timeout = int(time()) + normalized_timeout
         return normalized_timeout
 
-    def get(self, key: str) -> _t.Any:
+    def get(self, key: str) -> _t.Any | None:
         with self._lock:
             try:
                 expires, value = self._cache[key]
@@ -82,15 +82,20 @@ class SimpleCache(BaseCache):
                     return self.serializer.loads(value)
             except KeyError:
                 return None
+            else:
+                return None
 
     def set(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
-    ) -> bool | None:
+    ) -> bool:
         with self._lock:
             expires = self._normalize_timeout(timeout)
             self._prune()
-            self._cache[key] = (expires, self.serializer.dumps(value))
-            return True
+            dumped = self.serializer.dumps(value)
+            if dumped is not None:
+                self._cache[key] = (expires, dumped)
+                return True
+            return False
 
     def add(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
@@ -98,13 +103,16 @@ class SimpleCache(BaseCache):
         with self._lock:
             expires = self._normalize_timeout(timeout)
             self._prune()
-            item = (expires, self.serializer.dumps(value))
             # key exists and is not expired, do not add
             if self.has(key):
                 return False
-            # key does not exist or is expired, add it
-            self._cache[key] = item
-            return True
+            dumped = self.serializer.dumps(value)
+            if dumped is not None:
+                item = (expires, dumped)
+                # key does not exist or is expired, add it
+                self._cache[key] = item
+                return True
+            return False
 
     def delete(self, key: str) -> bool:
         with self._lock:

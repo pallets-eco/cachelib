@@ -211,7 +211,7 @@ class FileSystemCache(BaseCache):
             raise TypeError(f"Key must be a string, received type {type(key)}")
         return os.path.join(self._path, bkey_hash)
 
-    def get(self, key: str) -> _t.Any:
+    def get(self, key: str) -> _t.Any | None:
         filename = self._get_filename(key)
         try:
             with self._safe_stream_open(filename, "rb") as f:
@@ -260,7 +260,11 @@ class FileSystemCache(BaseCache):
             )
             with os.fdopen(fd, "wb") as f:
                 f.write(struct.pack("I", normalized_timeout))
-                self.serializer.dump(value, f)
+                dumped = self.serializer.dump(value, f)
+
+            if dumped is False:
+                os.remove(tmp)
+                return False
 
             self._run_safely(os.replace, tmp, filename)
             self._run_safely(os.chmod, filename, self._mode)

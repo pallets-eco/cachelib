@@ -1,4 +1,5 @@
 import datetime as dt
+import pickle as pk
 import typing as _t
 
 from cachelib.redis_base import BaseRedisCache
@@ -93,10 +94,14 @@ class ValkeyCache(BaseRedisCache):
         pipe = self._write_client.pipeline(transaction=False)
 
         for key, value in mapping.items():
-            dump = self.serializer.dumps(value)
+            dumped = self.serializer.dumps(value)
+            if dumped is None:
+                raise pk.PicklingError(
+                    f"could not serialize {type(value).__name__!r} for key {key!r}"
+                )
             pipe.set(
                 name=f"{self._get_prefix()}{key}",
-                value=dump,
+                value=dumped,
                 ex=normalized_timeout if normalized_timeout != -1 else None,
             )
         results = pipe.execute()

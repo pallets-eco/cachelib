@@ -135,10 +135,10 @@ class MongoDbCache(BaseCache):
         deleted = bool(res.deleted_count > 0)
         return deleted
 
-    def _update(
-        self, value: _t.Any, now: dt.datetime, timeout: int
+    def _build_dict(
+        self, value: bytes, now: dt.datetime, timeout: int
     ) -> dict[str, _t.Any]:
-        fields: dict[str, _t.Any] = {"val": self.serializer.dumps(value)}
+        fields: dict[str, _t.Any] = {"val": value}
         update: dict[str, _t.Any] = {"$set": fields}
         if timeout > 0:
             fields["expiration"] = now + dt.timedelta(seconds=timeout)
@@ -147,10 +147,20 @@ class MongoDbCache(BaseCache):
             update["$unset"] = {"expiration": ""}
         return update
 
+    def _update(
+        self, value: _t.Any, now: dt.datetime, timeout: int
+    ) -> dict[str, _t.Any] | None:
+        dumped = self.serializer.dumps(value)
+        if dumped is None:
+            return None
+        return self._build_dict(dumped, now, timeout)
+
     def set(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
     ) -> bool:
         update = self._update(value, self._utcnow(), self._normalize_timeout(timeout))
+        if update is None:
+            return False
         self.client.update_one({"id": self.key_prefix + key}, update, upsert=True)
         return True
 
@@ -160,19 +170,23 @@ class MongoDbCache(BaseCache):
         from pymongo import UpdateOne
 
         operations = []
+        updated_keys = []
         now = self._utcnow()
         normalized_timeout = self._normalize_timeout(timeout)
         for key, val in mapping.items():
-            operations.append(
-                UpdateOne(
-                    {"id": self.key_prefix + key},
-                    self._update(val, now, normalized_timeout),
-                    upsert=True,
+            if (update := self._update(val, now, normalized_timeout)) is not None:
+                operations.append(
+                    UpdateOne(
+                        {"id": self.key_prefix + key},
+                        update,
+                        upsert=True,
+                    )
                 )
-            )
+                updated_keys.append(key)
 
-        self.client.bulk_write(operations)
-        return list(mapping)
+        if len(operations) > 0:
+            self.client.bulk_write(operations)
+        return updated_keys
 
     def get_many(self, *keys: str) -> list[_t.Any]:
         results = self.get_dict(*keys)
@@ -199,6 +213,8 @@ class MongoDbCache(BaseCache):
         now = self._utcnow()
         cache_id = self.key_prefix + key
         update = self._update(value, now, self._normalize_timeout(timeout))
+        if update is None:
+            return False
         # Reclaim expired entries atomically. A live key rejects the insert.
         try:
             self.client.update_one(
