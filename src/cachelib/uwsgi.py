@@ -69,22 +69,29 @@ class UWSGICache(BaseCache):
 
     def set(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
-    ) -> _t.Literal[True] | None:
-        result = self._uwsgi.cache_update(
-            key,
-            self.serializer.dumps(value),
-            self._normalize_timeout(timeout),
-            self.cache,
-        )  # type: _t.Optional[_t.Literal[True]]
-        return result
+    ) -> bool:
+        dumped = self.serializer.dumps(value)
+        if dumped is None:
+            return False
+        return bool(
+            self._uwsgi.cache_update(
+                key,
+                dumped,
+                self._normalize_timeout(timeout),
+                self.cache,
+            )
+        )
 
     def add(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
     ) -> bool:
+        dumped = self.serializer.dumps(value)
+        if dumped is None:
+            return False
         return bool(
             self._uwsgi.cache_set(
                 key,
-                self.serializer.dumps(value),
+                dumped,
                 self._normalize_timeout(timeout),
                 self.cache,
             )

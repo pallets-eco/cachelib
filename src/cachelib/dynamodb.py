@@ -212,11 +212,13 @@ class DynamoDbCache(BaseCache):
         now = self._utcnow()
 
         try:
-            dump = self.serializer.dumps(value)
+            dumped = self.serializer.dumps(value)
+            if dumped is None:
+                return False
             item: dict[str, str | bytes | None | int] = {
                 self._key_field: key,
                 CREATED_AT_FIELD: now.isoformat(),
-                RESPONSE_FIELD: dump,
+                RESPONSE_FIELD: dumped,
             }
             if normalized_timeout > 0:
                 expiration_time = now + dt.timedelta(seconds=normalized_timeout)

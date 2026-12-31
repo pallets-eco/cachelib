@@ -1,8 +1,19 @@
+import pickle
 from datetime import timedelta
 
 import pytest
 from conftest import TestData
 from conftest import under_uwsgi
+
+
+class Unserializable:
+    """Fails to serialize with pickle, JSON and the repr based serializers"""
+
+    def __reduce__(self):
+        raise pickle.PicklingError("cannot pickle this")
+
+    def __repr__(self):
+        raise pickle.PicklingError("cannot repr this")
 
 
 class CommonTests(TestData):
@@ -117,3 +128,71 @@ class CommonTests(TestData):
             assert not cache.get(f"{k}-t1")
             assert cache.get(f"{k}-td0") == expected
             assert not cache.get(f"{k}-td1")
+
+    def test_set_without_timeout_replaces_previous_timeout(self):
+        cache = self.cache_factory()
+        cache.set("bacon", "eggs", timeout=2)
+        cache.set("bacon", "spam", timeout=0)
+        self.advance_time(4)
+        assert cache.get("bacon") == "spam"
+
+    def test_set_many_without_timeout_replaces_previous_timeout(self):
+        cache = self.cache_factory()
+        cache.set_many({"bacon": "eggs"}, timeout=2)
+        cache.set_many({"bacon": "spam"}, timeout=0)
+        self.advance_time(4)
+        assert cache.get("bacon") == "spam"
+
+    def test_set_many_overwrites_existing_keys(self):
+        cache = self.cache_factory()
+        assert cache.set("bacon", "eggs")
+        result = cache.set_many({"bacon": "spam", "sausage": "beans"})
+        assert result == ["bacon", "sausage"]
+        assert cache.get_many("bacon", "sausage") == ["spam", "beans"]
+
+    def test_set_many_accepts_empty_mapping(self):
+        cache = self.cache_factory()
+        assert cache.set_many({}) == []
+
+    def test_add_does_not_overwrite_none_value(self):
+        cache = self.cache_factory()
+        assert cache.set("nothing", None)
+        assert not cache.add("nothing", "something")
+        assert cache.get("nothing") is None
+
+    # Backends either report an unserializable value as not stored or raise the
+    # serialization error. Both are fine, claiming that it was stored is not.
+
+    def test_set_unserializable_value_is_not_reported_as_stored(self):
+        cache = self.cache_factory()
+        assert cache.set("bacon", "eggs")
+        try:
+            stored = cache.set("bacon", Unserializable())
+        except pickle.PickleError:
+            stored = False
+        assert not stored
+        # the previous value must not be lost
+        assert cache.get("bacon") == "eggs"
+
+    def test_add_unserializable_value_is_not_reported_as_stored(self):
+        cache = self.cache_factory()
+        try:
+            added = cache.add("bacon", Unserializable())
+        except pickle.PickleError:
+            added = False
+        assert not added
+        assert not cache.has("bacon")
+        # the key must still be free
+        assert cache.add("bacon", "eggs")
+        assert cache.get("bacon") == "eggs"
+
+    def test_set_many_leaves_out_unserializable_values(self):
+        cache = self.cache_factory()
+        try:
+            stored = cache.set_many({"bacon": "eggs", "sausage": Unserializable()})
+        except pickle.PickleError:
+            pass
+        else:
+            assert stored == ["bacon"]
+            assert cache.get("bacon") == "eggs"
+        assert not cache.has("sausage")

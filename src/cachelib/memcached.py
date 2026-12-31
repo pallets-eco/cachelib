@@ -166,7 +166,7 @@ class MemcachedCache(BaseCache):
 
     def set(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
-    ) -> bool | None:
+    ) -> bool:
         normalized_key = self._normalize_key(key)
         normalized_timeout = self._normalize_timeout(timeout)
         with self._client_context() as client:
@@ -510,7 +510,7 @@ class SpreadSASLMemcachedCache(SASLMemcachedCache):
         value: _t.Any,
         timeout: int | dt.timedelta | None = None,
         chunk: bool = True,
-    ) -> bool | None:
+    ) -> bool:
         """Set a value in the cache, spreading it across multiple keys.
 
         :param key: the key to set.

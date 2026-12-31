@@ -111,7 +111,7 @@ class BaseCache:
 
     def set(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
-    ) -> bool | None:
+    ) -> bool:
         """Add a new key/value to the cache (overwrites value, if key already
         exists in the cache).
 
@@ -190,8 +190,8 @@ class BaseCache:
         :param key: the key to check
         """
         raise NotImplementedError(
-            "%s doesn't have an efficient implementation of `has`. That "
-            "means it is impossible to check whether a key exists without "
+            f"{type(self).__name__} doesn't have an efficient implementation of `has`."
+            "That means it is impossible to check whether a key exists without "
             "fully loading the key's data. Consider using `self.get` "
             "explicitly if you don't care about performance."
         )

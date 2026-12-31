@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from unittest.mock import patch
 
 import pymongo
 import pytest
@@ -138,6 +139,33 @@ class TestMongoDbCache(
                 collection.database.client, collection.database.name, collection.name
             )
         assert collection.index_information()["expiration_1"]["key"] == [("other", 1)]
+
+    def test_clear_keeps_id_index(self):
+        cache = self.cache_factory()
+        assert cache.set("bacon", "eggs")
+        assert cache.clear()
+        index_info = cache.client.index_information()
+        all_keys = {
+            subkey[0] for value in index_info.values() for subkey in value["key"]
+        }
+        assert "id" in all_keys
+
+    def test_add_does_not_overwrite_concurrent_write(self):
+        cache = self.cache_factory()
+        assert cache.set("bacon", "eggs")
+        # simulate another client writing the key after add() checked for it
+        with patch.object(cache, "has", return_value=False):
+            assert not cache.add("bacon", "spam")
+        assert cache.get("bacon") == "eggs"
+
+    def test_expiration_is_indexed(self):
+        # expired records are looked up on every operation
+        cache = self.cache_factory()
+        assert cache.set("bacon", "eggs")
+        leading_keys = {
+            index["key"][0][0] for index in cache.client.index_information().values()
+        }
+        assert "expiration" in leading_keys
 
 
 class TestMongoDbCacheCheckConnection:

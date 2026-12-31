@@ -1,4 +1,5 @@
 import datetime as dt
+import pickle as pk
 import typing as _t
 
 from cachelib.base import BaseCache
@@ -85,10 +86,14 @@ class BaseRedisCache(BaseCache):
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
     ) -> _t.Any:
         normalized_timeout = self._normalize_timeout(timeout)
-        dump = self.serializer.dumps(value)
+        dumped = self.serializer.dumps(value)
+        if dumped is None:
+            raise pk.PicklingError(
+                f"could not serialize {type(value).__name__!r} for key {key!r}"
+            )
         result = self._write_client.set(
             name=f"{self._get_prefix()}{key}",
-            value=dump,
+            value=dumped,
             ex=normalized_timeout if normalized_timeout != -1 else None,
         )
         return result
@@ -97,9 +102,13 @@ class BaseRedisCache(BaseCache):
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
     ) -> _t.Any:
         normalized_timeout = self._normalize_timeout(timeout)
-        dump = self.serializer.dumps(value)
+        dumped = self.serializer.dumps(value)
+        if dumped is None:
+            raise pk.PicklingError(
+                f"could not serialize {type(value).__name__!r} for key {key!r}"
+            )
         created = self._write_client.setnx(
-            name=f"{self._get_prefix()}{key}", value=dump
+            name=f"{self._get_prefix()}{key}", value=dumped
         )
         # handle case where timeout is explicitly set to zero
         if created and normalized_timeout != -1:
@@ -117,10 +126,14 @@ class BaseRedisCache(BaseCache):
         pipe = self._write_client.pipeline(transaction=False)
 
         for key, value in mapping.items():
-            dump = self.serializer.dumps(value)
+            dumped = self.serializer.dumps(value)
+            if dumped is None:
+                raise pk.PicklingError(
+                    f"could not serialize {type(value).__name__!r} for key {key!r}"
+                )
             pipe.set(
                 name=f"{self._get_prefix()}{key}",
-                value=dump,
+                value=dumped,
                 ex=normalized_timeout if normalized_timeout != -1 else None,
             )
         results = pipe.execute()

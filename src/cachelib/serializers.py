@@ -17,20 +17,21 @@ class BaseSerializer:
 
     def dump(
         self, value: int, f: _t.IO[bytes], protocol: int = pickle.HIGHEST_PROTOCOL
-    ) -> None:
+    ) -> bool:
         try:
             pickle.dump(value, f, protocol)
         except (pickle.PickleError, pickle.PicklingError) as e:
             self._warn(e)
+            return False
+        else:
+            return True
 
-    def load(self, f: _t.BinaryIO) -> _t.Any:
+    def load(self, f: _t.BinaryIO) -> _t.Any | None:
         try:
-            data = pickle.load(f)
+            return pickle.load(f)
         except pickle.PickleError as e:
             self._warn(e)
             return None
-        else:
-            return data
 
     """BaseSerializer.loads and BaseSerializer.dumps
     work on top of pickle.loads and pickle.dumps. Dumping/loading
@@ -41,26 +42,25 @@ class BaseSerializer:
         self, value: _t.Any, protocol: int = pickle.HIGHEST_PROTOCOL
     ) -> bytes | None:
         try:
-            serialized = pickle.dumps(value, protocol)
+            return pickle.dumps(value, protocol)
         except (pickle.PickleError, pickle.PicklingError) as e:
             self._warn(e)
             return None
-        return serialized
 
-    def loads(self, bvalue: bytes) -> _t.Any:
+    def loads(self, bvalue: bytes) -> _t.Any | None:
         try:
-            data = pickle.loads(bvalue)
+            return pickle.loads(bvalue)
         except pickle.PickleError as e:
             self._warn(e)
             return None
-        else:
-            return data
 
 
 class BaseRedisSerializer(BaseSerializer):
     """Base serializer for Redis compatible caches."""
 
-    def dumps(self, value: _t.Any, protocol: int = pickle.HIGHEST_PROTOCOL) -> bytes:
+    def dumps(
+        self, value: _t.Any, protocol: int = pickle.HIGHEST_PROTOCOL
+    ) -> bytes | None:
         """Dumps an object into a string for redis. Integers are stored as
         plain ASCII so they remain compatible with the native
         ``INCRBY``/``DECRBY`` operations used by :meth:`inc`/:meth:`dec`;
@@ -69,24 +69,29 @@ class BaseRedisSerializer(BaseSerializer):
         # check type instead of isinstance since bool is an int subclass
         if type(value) is int:
             return str(value).encode("ascii")
-        return b"!" + pickle.dumps(value, protocol)
+        try:
+            return b"!" + pickle.dumps(value, protocol)
+        except (pickle.PickleError, pickle.PicklingError) as e:
+            self._warn(e)
+            return None
 
-    def loads(self, value: bytes | None) -> _t.Any:
+    def loads(self, bvalue: bytes | None) -> _t.Any:
         """The reversal of :meth:`dumps`. This might be called with
         None.
         """
-        if value is None:
+        if bvalue is None:
             return None
-        if value.startswith(b"!"):
+        if bvalue.startswith(b"!"):
             try:
-                return pickle.loads(value[1:])
-            except pickle.PickleError:
+                return pickle.loads(bvalue[1:])
+            except pickle.PickleError as e:
+                self._warn(e)
                 return None
         try:
-            return int(value)
+            return int(bvalue)
         except ValueError:
             # before 0.8 we did not have serialization. Still support that.
-            return value
+            return bvalue
 
 
 class JSONSerializer(BaseSerializer):
@@ -100,39 +105,37 @@ class JSONSerializer(BaseSerializer):
 
     def dump(
         self, value: _t.Any, f: _t.IO[bytes], *args: _t.Any, **kwargs: _t.Any
-    ) -> None:
+    ) -> bool:
         try:
             f.write(json.dumps(value, *args, **kwargs).encode())
         except (TypeError, ValueError) as e:
             self._warn(e)
+            return False
+        else:
+            return True
 
     def load(self, f: _t.IO[bytes], *args: _t.Any, **kwargs: _t.Any) -> _t.Any:
         try:
-            data = json.loads(f.read(), *args, **kwargs)
+            return json.loads(f.read(), *args, **kwargs)
         except (TypeError, ValueError) as e:
             self._warn(e)
             return None
-        else:
-            return data
 
     def dumps(self, value: _t.Any, *args: _t.Any, **kwargs: _t.Any) -> bytes | None:
         try:
-            serialized = json.dumps(value, *args, **kwargs).encode()
+            return json.dumps(value, *args, **kwargs).encode()
         except (TypeError, ValueError) as e:
             self._warn(e)
             return None
-        return serialized
 
     def loads(
         self, bvalue: str | bytes | bytearray, *args: _t.Any, **kwargs: _t.Any
     ) -> _t.Any:
         try:
-            data = json.loads(bvalue, *args, **kwargs)
+            return json.loads(bvalue, *args, **kwargs)
         except (TypeError, ValueError) as e:
             self._warn(e)
             return None
-        else:
-            return data
 
 
 """Default serializers for each cache type.
