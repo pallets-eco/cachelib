@@ -18,6 +18,7 @@ includes installation instructions and a quickstart guide.
 
     installation
     quickstart
+    backend_comparison
 
 
 API Reference
