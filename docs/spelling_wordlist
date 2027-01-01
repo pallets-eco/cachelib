@@ -1,6 +1,7 @@
 backend
 backends
 callables
+DynamoDB
 dynamodb
 init
 memcached
