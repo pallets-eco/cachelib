@@ -29,6 +29,7 @@ Step-by-step guides that build a small project from a clean starting point.
     :maxdepth: 1
 
     tutorial/redis
+    tutorial/dynamodb
 
 
 API Reference
