@@ -1,5 +1,6 @@
 import threading
 from time import sleep
+from time import time
 
 import pytest
 from clear import ClearTests
@@ -83,6 +84,45 @@ class TestSimpleCache(
         cache.set("key", "value", timeout=1)
         self.advance_time(2)
         assert cache.has("key") is False
+
+    def test_remove_expired_preserves_never_expiring(self):
+        cache = self.cache_factory()
+        cache.set("perm", "a", timeout=0)
+        cache.set("temp", "b", timeout=1)
+        self.advance_time(2)
+        cache._remove_expired(time())
+        assert "perm" in cache._cache
+        assert cache.get("perm") == "a"
+        assert "temp" not in cache._cache
+
+    def test_prune_preserves_never_expiring_over_expired(self):
+        cache = self.cache_factory(threshold=3)
+        cache.set("perm1", "a", timeout=0)
+        cache.set("perm2", "b", timeout=0)
+        cache.set("exp1", "c", timeout=1)
+        cache.set("exp2", "d", timeout=1)
+        self.advance_time(2)
+        cache.set("fresh", "e", timeout=300)
+        assert cache.get("perm1") == "a"
+        assert cache.get("perm2") == "b"
+        assert cache.get("fresh") == "e"
+        assert "exp1" not in cache._cache
+        assert "exp2" not in cache._cache
+
+    def test_prune_does_not_treat_never_expiring_as_expired(self):
+        cache = self.cache_factory(threshold=3)
+        cache.set("perm1", "a", timeout=0)
+        cache.set("perm2", "b", timeout=0)
+        cache.set("temp1", "c", timeout=300)
+        cache.set("temp2", "d", timeout=300)
+        cache.set("temp3", "e", timeout=300)
+        # Only one eviction is needed via _remove_older to return to threshold;
+        # perm1 and perm2 must not both be wiped as "expired".
+        assert len(cache._cache) == 4
+        assert sum(1 for k in ("perm1", "perm2") if cache.get(k) is not None) == 1
+        assert cache.get("temp1") == "c"
+        assert cache.get("temp2") == "d"
+        assert cache.get("temp3") == "e"
 
     def test_delete_nonexistent_returns_false(self):
         cache = self.cache_factory()

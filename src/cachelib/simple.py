@@ -47,7 +47,11 @@ class SimpleCache(BaseCache):
         return len(self._cache) > self._threshold
 
     def _remove_expired(self, now: float) -> None:
-        toremove = [k for k, (expires, _) in self._cache.items() if expires < now]
+        toremove = [
+            k
+            for k, (expires, _) in self._cache.items()
+            if expires != 0 and expires < now
+        ]
         for k in toremove:
             self._cache.pop(k, None)
 
